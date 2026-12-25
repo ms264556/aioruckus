@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import AsyncIterator
 from math import ceil
 from typing import Any, cast
 
@@ -181,18 +182,58 @@ class SmartZoneSession:
         """Perform a DELETE request against the SmartZone API."""
         return await self._request("delete", cmd, json=params or {}, timeout=timeout)
 
-    async def query(self, cmd: str, params: dict | None = None, page_size: int = 100, pages_limit: int = 100, timeout: aiohttp.ClientTimeout | int | None = None) -> list:
-        """POST a query, following pagination until all pages are collected."""
+    async def query(
+        self,
+        cmd: str,
+        params: dict | None = None,
+        page_size: int = 100,
+        pages_limit: int = 100,
+        timeout: aiohttp.ClientTimeout | int | None = None,
+        prefetch: int | None = None,
+    ) -> list:
+        """POST a query, following pagination until all pages are collected.
+
+        This is :meth:`iter_query` drained into a list. Once the first page
+        has revealed the total, every remaining page is requested at once;
+        pass ``prefetch`` to bound how many are in flight instead.
+        """
+        return [
+            item async for item in self.iter_query(
+                cmd, params, page_size, pages_limit, timeout, prefetch or pages_limit
+            )
+        ]
+
+    async def iter_query(
+        self,
+        cmd: str,
+        params: dict | None = None,
+        page_size: int = 100,
+        pages_limit: int = 100,
+        timeout: aiohttp.ClientTimeout | int | None = None,
+        prefetch: int = DEFAULT_PREFETCH,
+    ) -> AsyncIterator[Any]:
+        """POST a query and yield its results one at a time, paging as the consumer advances.
+
+        The first page is fetched up front. After that, up to ``prefetch``
+        further pages download in the background while the consumer works
+        through the current one, so at most ``prefetch + 1`` pages are ever
+        held in memory. Stopping early cancels any pages still in flight;
+        iterate inside ``async with aclosing(...)`` (re-exported from
+        :mod:`aioruckus.utility` for Python 3.9) so that happens on ``break``
+        rather than at garbage collection.
+        """
         query = params or {}
 
         first_page = await self.post(cmd, {**query, "page": 1, "limit": page_size}, timeout)
         results: list[Any] = first_page.get("list", [])
+        for item in results:
+            yield item
         if not results or not first_page.get("hasMore"):
-            return results
+            return
         page_count = min(pages_limit, ceil(first_page["totalCount"] / page_size))
         if page_count < 2:
-            return results
-        for page in await asyncio.gather(*[
+            return
+        pages = (
             # _request() rather than post(), so we can turn off retries
             self._request("post",
                 cmd,
@@ -201,9 +242,13 @@ class SmartZoneSession:
                 retrying=True,
             )
             for page_num in range(2, page_count + 1)
-        ]):
-            results.extend(page["list"])
-        return results
+        )
+        # Leaving the loop early doesn't close the inner iterator by itself;
+        # aclosing() does, so prefetched pages are cancelled promptly.
+        async with aclosing(iter_windowed(pages, prefetch)) as windowed:
+            async for page in windowed:
+                for item in page["list"]:
+                    yield item
 
     async def _request(
         self,

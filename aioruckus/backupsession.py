@@ -10,13 +10,12 @@ from collections.abc import Mapping
 from os import SEEK_CUR
 from typing import TYPE_CHECKING, Any
 
-from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
-
 if sys.version_info >= (3, 12):
     from typing import override
 else:
     from typing_extensions import override
 
+from ._aes import aes_ecb_decrypt
 from .abcsession import AbcSession, ConfigItem
 
 if TYPE_CHECKING:
@@ -120,9 +119,7 @@ def __open_commscope_backup(backup_file: io.BufferedReader) -> io.BytesIO:
 
     decrypted_length = __get_block_length(backup_file)
     encrypted_bytes = backup_file.read()
-    cipher = Cipher(algorithms.AES(key), modes.ECB())
-    decryptor = cipher.decryptor()
-    decrypted_bytes = decryptor.update(encrypted_bytes) + decryptor.finalize()
+    decrypted_bytes = aes_ecb_decrypt(key, encrypted_bytes)
 
     output_file = io.BytesIO()
     output_file.write(decrypted_bytes[:decrypted_length])

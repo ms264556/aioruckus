@@ -6,6 +6,7 @@ import asyncio
 import json
 import sys
 import xml.etree.ElementTree as ET
+from collections.abc import AsyncIterator, Awaitable
 
 import aiohttp
 import xmltodict
@@ -331,22 +332,57 @@ class UnleashedSession:
                     result[f"@{key}"] = joined_values
         return result
 
-    async def cmdstat_piecewise(
+    async def query(
         self,
         comp: str,
         element_type: str,
-        element_collection: str | None = None,
-        filters: dict[str, Any] | None = None,
-        limit: int = 300,
+        params: dict[str, Any] | None = None,
         page_size: int | None = None,
+        limit: int = 300,
+        timeout: aiohttp.ClientTimeout | int | None = None,
+        *,
         updater: str | None = None,
         target_type: type | None = None,
-        timeout: aiohttp.ClientTimeout | int | None = None,
     ) -> list[Any]:
-        """Call cmdstat and collect piecewise xml results, paging until done.
+        """Run a piecewise cmdstat query, following pagination until all pages are collected.
 
-        Mirrors the R1/SZ session ``query`` paging: pages are fetched until
-        the controller reports ``done`` or ``limit`` elements are collected.
+        This is :meth:`iter_query` drained into a list.
+        """
+        return [
+            element async for element in self.iter_query(
+                comp, element_type, params, page_size, limit, timeout,
+                updater=updater, target_type=target_type,
+            )
+        ]
+
+    async def iter_query(
+        self,
+        comp: str,
+        element_type: str,
+        params: dict[str, Any] | None = None,
+        page_size: int | None = None,
+        limit: int = 300,
+        timeout: aiohttp.ClientTimeout | int | None = None,
+        *,
+        updater: str | None = None,
+        target_type: type | None = None,
+    ) -> AsyncIterator[Any]:
+        """Run a piecewise cmdstat query and yield its results one at a time, paging as needed.
+
+        ``comp`` and ``element_type`` name what to fetch and ``params`` are
+        the element filters. The controller decides how many elements each
+        page really holds, so the cap is ``limit`` elements rather than a
+        number of pages; pages are fetched until it is reached or the
+        controller reports ``done``. Each page is addressed by how many
+        elements the previous pages actually returned, so exactly one page
+        downloads in the background while the consumer works through the
+        current one. Stopping early cancels a page still in flight; iterate
+        inside ``async with aclosing(...)`` (re-exported from
+        :mod:`aioruckus.utility` for Python 3.9) so that happens on ``break``
+        rather than at garbage collection.
+
+        ``updater`` overrides the updater tag (defaults to ``comp``) and
+        ``target_type`` restructures each page's elements, as for ``cmdstat``.
         """
         ts_time = ruckus_timestamp(random_part=False)
         ts_random = ruckus_timestamp(time_part=False)
@@ -365,50 +401,61 @@ class UnleashedSession:
                 "@action": "getstat",
                 "@comp": comp,
                 "@updater": f"{updater}.{ts_time}.{ts_random}",
-                element_type: self._get_filter_object(filters),
+                element_type: self._get_filter_object(params),
                 "pieceStat": piece_stat,
             }
         }
 
-        element_collection = element_collection or "response"
-        results: list[Any] = []
-        pid = 0
-        item_number = 0
-
-        while True:
-            pid += 1
-            if page_size > limit > 0:
-                page_size = limit
-
+        def _request_page(pid: int, start: int, number: int) -> Awaitable[str]:
             piece_stat["@pid"] = pid
-            piece_stat["@start"] = item_number
-            piece_stat["@number"] = page_size
-
+            piece_stat["@start"] = start
+            piece_stat["@number"] = number
             request_xml = xmltodict.unparse(
                 request, full_document=False, short_empty_elements=True
             )
-            result_text = await self._ajax_request("_cmdstat.jsp", request_xml, timeout=timeout)
-            page = parse_ajax_response(
-                result_text, redact_secrets=self.redact_secrets,
-                decrypt_secrets=self.decrypts_secrets,
-            )
+            return self._ajax_request("_cmdstat.jsp", request_xml, timeout=timeout)
 
-            elements = page.get(element_type) if isinstance(page, dict) else None
-            if elements is None:
-                break  # page has no elements of this type - we're done
-            if isinstance(elements, dict):
-                elements = [elements]
-            if target_type is not None:
-                elements = _restructure(target_type, elements)
-            results.extend(elements)
-            item_number += len(elements)
+        pid = 1
+        item_number = 0  # controller-side offset of the next page
+        remaining = limit
+        if remaining <= 0:
+            return
+        next_page: asyncio.Future[str] | None = asyncio.ensure_future(
+            _request_page(pid, item_number, min(page_size, remaining))
+        )
+        try:
+            while next_page is not None:
+                result_text = await next_page
+                next_page = None
+                page = parse_ajax_response(
+                    result_text, redact_secrets=self.redact_secrets,
+                    decrypt_secrets=self.decrypts_secrets,
+                )
 
-            if len(results) >= limit:
-                break
-            if page.get("done") == "true":
-                break
+                elements = page.get(element_type) if isinstance(page, dict) else None
+                if elements is None:
+                    break  # page has no elements of this type - we're done
+                if isinstance(elements, dict):
+                    elements = [elements]
+                if target_type is not None:
+                    elements = _restructure(target_type, elements)
+                item_number += len(elements)
+                elements = elements[:remaining]
+                remaining -= len(elements)
 
-        return results[:limit]
+                if remaining > 0 and page.get("done") != "true":
+                    # Request the next page before handing this one over, so it
+                    # downloads while the consumer works.
+                    pid += 1
+                    next_page = asyncio.ensure_future(
+                        _request_page(pid, item_number, min(page_size, remaining))
+                    )
+                for element in elements:
+                    yield element
+        finally:
+            if next_page is not None:
+                next_page.cancel()
+                await asyncio.gather(next_page, return_exceptions=True)
 
     async def _request_file(
         self,

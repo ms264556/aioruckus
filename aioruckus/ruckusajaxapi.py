@@ -4,6 +4,7 @@ from __future__ import annotations
 import datetime
 import json
 import xml.etree.ElementTree as ET
+from collections.abc import AsyncIterator
 from typing import Any
 from xml.sax import saxutils
 
@@ -488,19 +489,19 @@ class RuckusAjaxApi(RuckusConfigurationApi):
 
     async def get_known_rogues(self, limit: int = 300) -> list[Rogue]:
         """Return a list of known/recognized rogues devices"""
-        return await self.cmdstat_piecewise("stamgr", "rogue", "apstamgr-stat", filters={"LEVEL": "1", "recognized": "true"}, updater="krogue", limit=limit, target_type=list[Rogue])
+        return await self.cmdstat_piecewise("stamgr", "rogue", {"LEVEL": "1", "recognized": "true"}, limit=limit, updater="krogue", target_type=list[Rogue])
 
     async def get_blocked_rogues(self, limit: int = 300) -> list[Rogue]:
         """Return a list of user blocked rogues devices"""
-        return await self.cmdstat_piecewise("stamgr", "rogue", "apstamgr-stat", filters={"LEVEL": "1", "blocked": "true"}, updater="brogue", limit=limit, target_type=list[Rogue])
+        return await self.cmdstat_piecewise("stamgr", "rogue", {"LEVEL": "1", "blocked": "true"}, limit=limit, updater="brogue", target_type=list[Rogue])
 
     async def get_alarms(self, limit: int = 300, filters: dict | None = None) -> list[Alarm]:
         """Return a list of alarms"""
-        return await self.cmdstat_piecewise("eventd", "alarm", updater="page", filters=filters, limit=limit, target_type=list[Alarm])
+        return await self.cmdstat_piecewise("eventd", "alarm", filters, limit=limit, updater="page", target_type=list[Alarm])
 
     async def get_events(self, limit: int = 300, filters: dict | None = None)-> list[Event]:
         """Return a list of events"""
-        return await self.cmdstat_piecewise("eventd", "xevent", filters=filters, limit=limit, target_type=list[Event])
+        return await self.cmdstat_piecewise("eventd", "xevent", filters, limit=limit, target_type=list[Event])
 
     async def get_wlan_events(self, *wlan_ids, limit: int = 300) -> list[Event]:
         """Return a list of WLAN events"""
@@ -1030,26 +1031,41 @@ class RuckusAjaxApi(RuckusConfigurationApi):
         self,
         comp: str,
         element_type: str,
-        element_collection: str | None = None,
-        filters: dict[str, Any] | None = None,
-        limit: int = 300,
+        params: dict[str, Any] | None = None,
         page_size: int | None = None,
+        limit: int = 300,
+        timeout: int | None = None,
+        *,
         updater: str | None = None,
         target_type: type | None = None,
-        timeout: int | None = None,
     ) -> list[Any]:
-        """Call cmdstat and collect piecewise xml results via the session"""
+        """Call cmdstat and collect piecewise xml results via the session's ``query``"""
         assert self.__session is not None
-        return await self.__session.cmdstat_piecewise(
-            comp,
-            element_type,
-            element_collection=element_collection,
-            filters=filters,
-            limit=limit,
-            page_size=page_size,
-            updater=updater,
-            target_type=target_type,
-            timeout=timeout,
+        return await self.__session.query(
+            comp, element_type, params, page_size, limit, timeout,
+            updater=updater, target_type=target_type,
+        )
+
+    def iter_cmdstat_piecewise(
+        self,
+        comp: str,
+        element_type: str,
+        params: dict[str, Any] | None = None,
+        page_size: int | None = None,
+        limit: int = 300,
+        timeout: int | None = None,
+        *,
+        updater: str | None = None,
+        target_type: type | None = None,
+    ) -> AsyncIterator[Any]:
+        """Call cmdstat and yield piecewise xml results a record at a time.
+
+        Delegates to the session's ``iter_query``.
+        """
+        assert self.__session is not None
+        return self.__session.iter_query(
+            comp, element_type, params, page_size, limit, timeout,
+            updater=updater, target_type=target_type,
         )
 
     async def _conf_noparse(self, data: str, timeout: int | None = None) -> str:

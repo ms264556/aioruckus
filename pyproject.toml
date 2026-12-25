@@ -34,8 +34,10 @@ dependencies = [
     # aiohttp 3.14 itself requires >= 3.10.
     "aiohttp>=3.9.5; python_version < '3.14'",
     "aiohttp>=3.14.3; python_version >= '3.14'",
-    "cryptography>=41.0.7; python_version < '3.14'",
-    "cryptography>=48.0.1; python_version >= '3.14'",
+    # cryptography publishes no wheels for Windows on ARM64, so it is left out
+    # there and aioruckus._aes decrypts in pure Python instead.
+    "cryptography>=41.0.7; python_version < '3.14' and (platform_system != 'Windows' or platform_machine != 'ARM64')",
+    "cryptography>=48.0.1; python_version >= '3.14' and (platform_system != 'Windows' or platform_machine != 'ARM64')",
     "xmltodict>=0.13.0; python_version < '3.14'",
     "xmltodict>=1.0.4; python_version >= '3.14'",
     "typing_extensions>=4.5.0; python_version < '3.12'",
@@ -72,6 +74,8 @@ addopts = "-m 'not live'"
 # Run async tests without needing an explicit @pytest.mark.asyncio on every
 # one; in strict mode a test missing its marker silently never runs.
 asyncio_mode = "auto"
+# pytest-asyncio warns when this is unset, which "error" below makes fatal.
+asyncio_default_fixture_loop_scope = "function"
 # Treat un-awaited coroutines and unraisable exceptions as errors: these
 # indicate a test (or the mock) is not actually exercising what it claims.
 filterwarnings = [

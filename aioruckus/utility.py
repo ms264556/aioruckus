@@ -3,18 +3,41 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
 import datetime
 import random
 import re
 import ssl
+import sys
+from collections import deque
+from collections.abc import AsyncIterator, Awaitable, Iterable
+from typing import TypeVar
+
+if sys.version_info >= (3, 10):
+    from contextlib import aclosing  # pylint: disable=unused-import  # re-exported for callers
+else:
+    class aclosing:  # pylint: disable=invalid-name
+        """Backport of :func:`contextlib.aclosing` for Python 3.9.
+
+        Ensures an async generator is closed on leaving the block, so a
+        ``break`` out of ``async for`` cancels its background work right away
+        rather than whenever the generator is garbage collected.
+        """
+        def __init__(self, thing):
+            self.thing = thing
+
+        async def __aenter__(self):
+            return self.thing
+
+        async def __aexit__(self, *exc_info):
+            await self.thing.aclose()
 
 import aiohttp
-from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
-from cryptography.hazmat.primitives.padding import PKCS7
 from yarl import URL
 
+from ._aes import aes_ecb_decrypt, pkcs7_unpad
 from .const import (
     ERROR_CONNECT_NOPARSE,
     ERROR_GUEST_PASS_KEY_INVALID,
@@ -22,6 +45,11 @@ from .const import (
     ERROR_PASSPHRASE_JS,
     ERROR_PASSPHRASE_LEN,
 )
+
+T = TypeVar("T")
+
+# How many pages the sessions' ``iter_*`` methods keep downloading ahead of the consumer.
+DEFAULT_PREFETCH = 4
 
 
 def get_host_url(host_str: str) -> URL:
@@ -36,6 +64,38 @@ def get_host_url(host_str: str) -> URL:
 def cast_timeout(timeout: aiohttp.ClientTimeout | int | None) -> aiohttp.ClientTimeout | None:
     """Cast an int timeout to a ClientTimeout, passing others through."""
     return aiohttp.ClientTimeout(total=timeout) if isinstance(timeout, int) else timeout
+
+async def iter_windowed(awaitables: Iterable[Awaitable[T]], window: int) -> AsyncIterator[T]:
+    """Yield the results of ``awaitables`` in order, running up to ``window`` of them at a time.
+
+    ``awaitables`` is consumed lazily, so a generator expression of request
+    coroutines only creates each coroutine as it is scheduled. Closing the
+    iterator early cancels whatever is still in flight; wrap it in
+    :func:`aclosing` so that happens as soon as the consumer stops.
+    """
+    source = iter(awaitables)
+    pending: deque[asyncio.Task[T]] = deque()
+
+    def _start_next() -> None:
+        for awaitable in source:
+            pending.append(asyncio.ensure_future(awaitable))
+            return
+
+    try:
+        for _ in range(max(1, window)):
+            _start_next()
+        while pending:
+            result = await pending[0]
+            pending.popleft()
+            _start_next()  # refill the window before handing the result over
+            yield result
+    finally:
+        if pending:
+            for task in pending:
+                task.cancel()
+            # Wait for the cancellations so no request is left half-finished,
+            # and retrieve any failure so asyncio doesn't log it as unretrieved.
+            await asyncio.gather(*pending, return_exceptions=True)
 
 def create_legacy_client_session() -> aiohttp.ClientSession:
     """Create a ClientSession compatible with old Ruckus controllers.
@@ -186,11 +246,8 @@ def _decrypt_value(key: str, encrypted_string: str) -> str:
         try:
             encrypted_bytes = base64.b64decode(encrypted_string, validate=True)
             if len(encrypted_bytes) in (16, 32, 48):
-                decryptor = Cipher(algorithms.AES(b'Svdlvt`Jefoujgz`QXE`ALFZ'), modes.ECB()).decryptor()
-                padded_bytes = decryptor.update(encrypted_bytes) + decryptor.finalize()
-                unpadder = PKCS7(128).unpadder()
-                decrypted_bytes = unpadder.update(padded_bytes) + unpadder.finalize()
-                return decrypted_bytes.decode('utf-8')
+                padded_bytes = aes_ecb_decrypt(b'Svdlvt`Jefoujgz`QXE`ALFZ', encrypted_bytes)
+                return pkcs7_unpad(padded_bytes).decode('utf-8')
         except binascii.Error:
             pass
     return ''.join(chr(ord(letter) - 1) for letter in encrypted_string)
