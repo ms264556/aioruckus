@@ -97,7 +97,7 @@ def aiohttp_context():
             re.compile(r"^https://api\.(?:eu\.|asia\.)ruckus\.cloud/venues/aps/clients/query$"),
             payload={
                 'data': [
-                    {'macAddress': 'F0:1D:AB:AD:D0:0D', 'hostname': 'MySmartPhone', 'apInformation': {'macAddress': '8C:7A:15:3E:21:D0'}, 'ipAddress': '192.168.0.23'},
+                    {'macAddress': 'F0:1D:AB:AD:D0:0D', 'hostname': 'MySmartPhone', 'apInformation': {'macAddress': '8C:7A:15:3E:21:D0'}, 'networkInformation': {'ssid': 'MyWiFi', 'vlan': 1}, 'ipAddress': '192.168.0.23'},
                     {'macAddress': '0A:23:AB:AD:D0:0D', 'hostname': '', 'apInformation': {'macAddress': '80:03:84:3F:88:D0'}, 'ipAddress': '192.168.0.24'}
                 ],
                 'totalCount': 2

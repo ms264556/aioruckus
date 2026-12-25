@@ -225,6 +225,12 @@ class RuckusOneAjaxApi(RuckusAjaxApi):
         if update_tasks:
             await asyncio.gather(*update_tasks)
 
+    @staticmethod
+    def _r1_client_network(client: dict) -> dict:
+        """Lift the ``Client`` fields Ruckus One nests under networkInformation."""
+        network = client.get("networkInformation") or {}
+        return {key: network[key] for key in ("ssid", "vlan") if key in network}
+
     async def get_active_clients(
         self,
         stats_level: StatsLevel | bool = StatsLevel.L1,
@@ -246,6 +252,7 @@ class RuckusOneAjaxApi(RuckusAjaxApi):
         return cast(list[Client], [
             {
                 **client,
+                **self._r1_client_network(client),
                 "mac": client["macAddress"],
                 "ip": client.get("ipAddress"),
                 "ap": (client.get("apInformation") or {}).get("macAddress"),
