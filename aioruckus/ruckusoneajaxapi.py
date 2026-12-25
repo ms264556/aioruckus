@@ -72,18 +72,22 @@ class RuckusOneAjaxApi(RuckusAjaxApi):
         """Close the underlying HTTPS session."""
         await self.__session.close()
 
+    async def _query_aps(self, timeout: int | None = None) -> list[dict]:
+        """Return the raw Ruckus One AP records."""
+        # Without a fixed sort order, APs are repeated or missed across pages
+        return await self.__session.query(
+            "venues/aps/query",
+            {"sortField": "macAddress", "sortOrder": "ASC"},
+            timeout=timeout,
+        )
+
     async def get_aps(self, timeout: int | None = None) -> list[Ap]:
         """Return a list of APs
 
         Args:
             timeout: per-request timeout in seconds; defaults to the session's.
         """
-        # Without a fixed sort order, APs are repeated or missed across pages
-        aps = await self.__session.query(
-            "venues/aps/query",
-            {"sortField": "macAddress", "sortOrder": "ASC"},
-            timeout=timeout,
-        )
+        aps = await self._query_aps(timeout=timeout)
         return cast(list[Ap], [
             {
                 **ap,
@@ -268,6 +272,7 @@ class RuckusOneAjaxApi(RuckusAjaxApi):
         return cast(list[ApStats], [
             {
                 **ap,
+                "ip": (ap.get("networkStatus") or {}).get("ipAddress"),
                 "firmware-version": ap["version"],
                 "serial-number": ap["serial"],
             }
@@ -277,8 +282,10 @@ class RuckusOneAjaxApi(RuckusAjaxApi):
     async def do_hide_ap_leds(self, mac: str, leds_off: bool = True) -> None:
         """Hide AP LEDs"""
         mac = normalize_mac_upper(mac)
-        aps = await self.get_aps()
-        ap = next((a for a in aps if a["mac"] == mac), None)
+        # Raw records, since an AP which has never connected may lack the
+        # fields get_aps() needs and must not prevent managing the others
+        aps = await self._query_aps()
+        ap = next((a for a in aps if a.get("macAddress") == mac), None)
         if ap:
             await self.__session.put(
                 f"venues/{ap['venueId']}/aps/{ap['serialNumber']}/ledSettings",
@@ -289,8 +296,10 @@ class RuckusOneAjaxApi(RuckusAjaxApi):
     async def do_restart_ap(self, mac: str) -> None:
         """Restart AP"""
         mac = normalize_mac_upper(mac)
-        aps = await self.get_aps()
-        ap = next((a for a in aps if a["mac"] == mac), None)
+        # Raw records, since an AP which has never connected may lack the
+        # fields get_aps() needs and must not prevent managing the others
+        aps = await self._query_aps()
+        ap = next((a for a in aps if a.get("macAddress") == mac), None)
         if ap:
             await self.__session.patch(
                 f"venues/{ap['venueId']}/aps/{ap['serialNumber']}/systemCommands",
