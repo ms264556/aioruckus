@@ -93,12 +93,15 @@ def aiohttp_context():
             },
             repeat=True,
         )
-        m.get(
-            re.compile(r"^https://api\.(?:eu\.|asia\.)ruckus\.cloud/clients$"),
-            payload=[
-                {'mac': 'f0:1d:ab:ad:d0:0d', 'hostname': 'MySmartPhone', 'apMac': '8c:7a:15:3e:21:d0', 'ip': '192.168.0.23'},
-                {'mac': '0a:23:ab:ad:d0:0d', 'hostname': '', 'apMac': '80:03:84:3f:88:d0', 'ip': '192.168.0.24'}
-            ],
+        m.post(
+            re.compile(r"^https://api\.(?:eu\.|asia\.)ruckus\.cloud/venues/aps/clients/query$"),
+            payload={
+                'data': [
+                    {'macAddress': 'F0:1D:AB:AD:D0:0D', 'hostname': 'MySmartPhone', 'apInformation': {'macAddress': '8C:7A:15:3E:21:D0'}, 'ipAddress': '192.168.0.23'},
+                    {'macAddress': '0A:23:AB:AD:D0:0D', 'hostname': '', 'apInformation': {'macAddress': '80:03:84:3F:88:D0'}, 'ipAddress': '192.168.0.24'}
+                ],
+                'totalCount': 2
+            },
             repeat=True,
         )
         m.get(

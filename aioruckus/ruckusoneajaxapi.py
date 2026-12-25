@@ -237,12 +237,19 @@ class RuckusOneAjaxApi(RuckusAjaxApi):
         ``stats_level`` / ``interval_stats`` are accepted for interface
         compatibility with :class:`RuckusAjaxApi` and ignored.
         """
-        clients = await self.__session.get("clients", timeout=timeout)
+        # Without a fixed sort order, clients are repeated or missed across pages
+        clients = await self.__session.query(
+            "venues/aps/clients/query",
+            {"sortField": "macAddress", "sortOrder": "ASC"},
+            timeout=timeout,
+        )
         return cast(list[Client], [
             {
                 **client,
-                "ap": client.get("apMac"),
-                "hostname": client.get("hostname") or client.get("mac"),
+                "mac": client["macAddress"],
+                "ip": client.get("ipAddress"),
+                "ap": (client.get("apInformation") or {}).get("macAddress"),
+                "hostname": client.get("hostname") or client["macAddress"],
             }
             for client in clients
         ])
