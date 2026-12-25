@@ -86,8 +86,8 @@ def aiohttp_context():
             re.compile(r"^https://api\.(?:eu\.|asia\.)ruckus\.cloud/venues/aps/query$"),
             payload={
                 'data': [
-                    {'macAddress': '8c:7a:15:3e:21:d0', 'serialNumber': '302139502811', 'name': 'AnR650', 'model': 'R650', 'firmwareVersion': '6.2.4.103.259'},
-                    {'macAddress': '80:03:84:3f:88:d0', 'serialNumber': '502039500072', 'name': 'My Second R650', 'model': 'R650', 'firmwareVersion': '6.2.4.103.259'}
+                    {'macAddress': '8C:7A:15:3E:21:D0', 'serialNumber': '302139502811', 'name': 'AnR650', 'model': 'R650', 'firmwareVersion': '6.2.4.103.259', 'venueId': 'venue-1', 'networkStatus': {'ipAddress': '192.168.0.10'}},
+                    {'macAddress': '80:03:84:3F:88:D0', 'serialNumber': '502039500072', 'name': 'My Second R650', 'model': 'R650', 'firmwareVersion': '6.2.4.103.259', 'venueId': 'venue-1'}
                 ],
                 'totalCount': 2
             },
@@ -104,15 +104,6 @@ def aiohttp_context():
         m.get(
             re.compile(r"^https://api\.(?:eu\.|asia\.)ruckus\.cloud/tenants/self$"),
             payload={'name': 'dummy_tenant', 'entitlementId': 'ee8771514cca2a7a'},
-            repeat=True,
-        )
-        # Ruckus One AP list (GET venues/aps is used by get_ap_stats)
-        m.get(
-            re.compile(r"^https://api\.(?:eu\.|asia\.)ruckus\.cloud/venues/aps$"),
-            payload=[
-                {'macAddress': '8c:7a:15:3e:21:d0', 'serialNumber': '302139502811', 'name': 'AnR650', 'firmware': '6.2.4.103.259'},
-                {'macAddress': '80:03:84:3f:88:d0', 'serialNumber': '502039500072', 'name': 'My Second R650', 'firmware': '6.2.4.103.259'},
-            ],
             repeat=True,
         )
         m.post(

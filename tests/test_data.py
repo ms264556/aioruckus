@@ -159,6 +159,18 @@ async def test_r1_aps(create_r1_session):
         check_aps(aps)
 
 @pytest.mark.asyncio
+async def test_r1_ap_stats(create_r1_session):
+    """Ruckus One Access point statistics"""
+    async with create_r1_session() as session:
+        aps = await session.api.get_ap_stats()
+        assert len(aps) == 2
+        assert aps[0]["mac"] == "8C:7A:15:3E:21:D0"
+        assert aps[0]["devname"] == "AnR650"
+        assert aps[0]["ip"] == "192.168.0.10"
+        assert aps[0]["firmware-version"] == "6.2.4.103.259"
+        assert aps[0]["serial-number"] == "302139502811"
+
+@pytest.mark.asyncio
 async def test_r1_clients(create_r1_session):
     """Ruckus One Active Client list"""
     async with create_r1_session() as session:
