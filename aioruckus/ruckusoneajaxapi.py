@@ -78,7 +78,12 @@ class RuckusOneAjaxApi(RuckusAjaxApi):
         Args:
             timeout: per-request timeout in seconds; defaults to the session's.
         """
-        aps = await self.__session.query("venues/aps/query", timeout=timeout)
+        # Without a fixed sort order, APs are repeated or missed across pages
+        aps = await self.__session.query(
+            "venues/aps/query",
+            {"sortField": "macAddress", "sortOrder": "ASC"},
+            timeout=timeout,
+        )
         return cast(list[Ap], [
             {
                 **ap,
@@ -259,13 +264,12 @@ class RuckusOneAjaxApi(RuckusAjaxApi):
         ``stats_level`` / ``interval_stats`` are accepted for interface
         compatibility with :class:`RuckusAjaxApi` and ignored.
         """
-        aps = await self.__session.get("venues/aps", timeout=timeout)
+        aps = await self.get_aps(timeout=timeout)
         return cast(list[ApStats], [
             {
                 **ap,
-                "devname": ap["name"],
-                "firmware-version": ap["firmware"],
-                "serial-number": ap["serialNumber"],
+                "firmware-version": ap["version"],
+                "serial-number": ap["serial"],
             }
             for ap in aps
         ])
@@ -273,7 +277,7 @@ class RuckusOneAjaxApi(RuckusAjaxApi):
     async def do_hide_ap_leds(self, mac: str, leds_off: bool = True) -> None:
         """Hide AP LEDs"""
         mac = normalize_mac_upper(mac)
-        aps = await self.__session.get("venues/aps")
+        aps = await self.get_aps()
         ap = next((a for a in aps if a["mac"] == mac), None)
         if ap:
             await self.__session.put(
@@ -285,7 +289,7 @@ class RuckusOneAjaxApi(RuckusAjaxApi):
     async def do_restart_ap(self, mac: str) -> None:
         """Restart AP"""
         mac = normalize_mac_upper(mac)
-        aps = await self.__session.get("venues/aps")
+        aps = await self.get_aps()
         ap = next((a for a in aps if a["mac"] == mac), None)
         if ap:
             await self.__session.patch(
