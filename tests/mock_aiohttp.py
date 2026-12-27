@@ -137,6 +137,9 @@ class AioResponsesMock:
     def delete(self, pattern, status=200, headers=None, body="", payload=None, exception=None, callback=None, repeat=True):
         self.add_route("delete", pattern, status, headers, body, payload, exception, callback)
 
+    def put(self, pattern, status=200, headers=None, body="", payload=None, exception=None, callback=None, repeat=True):
+        self.add_route("put", pattern, status, headers, body, payload, exception, callback)
+
     def patch(self, pattern, status=200, headers=None, body="", payload=None, exception=None, callback=None, repeat=True):
         self.add_route("patch", pattern, status, headers, body, payload, exception, callback)
 
