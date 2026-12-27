@@ -1,6 +1,10 @@
+import re
+
 import pytest
 
 from aioruckus.const import SystemStat
+
+from .mock_aiohttp import CallbackResult
 
 
 def check_aps(aps: list):
@@ -165,6 +169,32 @@ async def test_r1_clients(create_r1_session):
         clients = await session.api.get_active_clients()
         assert len(clients) == 2
         check_clients(clients)
+        assert clients[0]["mac"] == "F0:1D:AB:AD:D0:0D"
+        assert clients[0]["ip"] == "192.168.0.23"
+        assert clients[0]["ap"] == "8C:7A:15:3E:21:D0"
+        assert clients[0]["hostname"] == "MySmartPhone"
+        assert clients[0]["ssid"] == "MyWiFi"
+        assert clients[0]["vlan"] == 1
+        # a client without a hostname is named by its MAC
+        assert clients[1]["hostname"] == clients[1]["mac"]
+
+@pytest.mark.asyncio
+async def test_r1_clients_are_sorted(create_r1_session, aiohttp_context):
+    """Unsorted pages repeat some clients and miss others."""
+    queries = []
+
+    def _record(url, **kwargs):
+        queries.append(kwargs["json"])
+        return CallbackResult(
+            body='{"data": [], "totalCount": 0}',
+            headers={"Content-Type": "application/json"},
+        )
+
+    aiohttp_context.post(re.compile(r"/venues/aps/clients/query$"), callback=_record)
+    async with create_r1_session() as session:
+        assert await session.api.get_active_clients() == []
+
+    assert [(q["sortField"], q["sortOrder"]) for q in queries] == [("macAddress", "ASC")]
 
 @pytest.mark.asyncio
 async def test_r1_mesh_info(create_r1_session):
