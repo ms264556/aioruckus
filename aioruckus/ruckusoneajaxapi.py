@@ -238,7 +238,11 @@ class RuckusOneAjaxApi(RuckusAjaxApi):
     def _r1_client_network(client: dict) -> dict:
         """Lift the ``Client`` fields Ruckus One nests under networkInformation."""
         network = client.get("networkInformation") or {}
-        return {key: network[key] for key in ("ssid", "vlan") if key in network}
+        return {
+            key: str(network[key])  # vlan arrives as a number
+            for key in ("ssid", "vlan")
+            if network.get(key) is not None
+        }
 
     async def get_active_clients(
         self,

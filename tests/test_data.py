@@ -186,7 +186,7 @@ async def test_r1_clients(create_r1_session):
         assert clients[0]["ap"] == "8C:7A:15:3E:21:D0"
         assert clients[0]["hostname"] == "MySmartPhone"
         assert clients[0]["ssid"] == "MyWiFi"
-        assert clients[0]["vlan"] == 1
+        assert clients[0]["vlan"] == "1"
         # a client without a hostname is named by its MAC
         assert clients[1]["hostname"] == clients[1]["mac"]
 
