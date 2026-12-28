@@ -185,14 +185,17 @@ async def test_r1_clients(create_r1_session):
         assert clients[0]["ip"] == "192.168.0.23"
         assert clients[0]["ap"] == "8C:7A:15:3E:21:D0"
         assert clients[0]["hostname"] == "MySmartPhone"
+        # the alias is separate, and doesn't replace the reported hostname
+        assert clients[0]["alias"] == "Kitchen-Phone"
+        assert not clients[1].get("alias")
         assert clients[0]["ssid"] == "MyWiFi"
         assert clients[0]["vlan"] == "1"
         # a client without a hostname is named by its MAC
         assert clients[1]["hostname"] == clients[1]["mac"]
 
 @pytest.mark.asyncio
-async def test_r1_clients_are_sorted(create_r1_session, aiohttp_context):
-    """Unsorted pages repeat some clients and miss others."""
+async def test_r1_clients_query(create_r1_session, aiohttp_context):
+    """Unsorted pages repeat or miss clients; unlisted fields aren't returned."""
     queries = []
 
     def _record(url, **kwargs):
@@ -207,6 +210,10 @@ async def test_r1_clients_are_sorted(create_r1_session, aiohttp_context):
         assert await session.api.get_active_clients() == []
 
     assert [(q["sortField"], q["sortOrder"]) for q in queries] == [("macAddress", "ASC")]
+    # the alias must be asked for, along with every field get_active_clients() maps
+    assert {
+        "alias", "macAddress", "hostname", "ipAddress", "apInformation", "networkInformation"
+    } <= set(queries[0]["fields"])
 
 @pytest.mark.asyncio
 async def test_r1_mesh_info(create_r1_session):

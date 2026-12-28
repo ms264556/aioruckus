@@ -44,6 +44,40 @@ _R1_DURATION_UNITS = {
     "never": "Never",
 }
 
+# Ruckus One leaves the alias out unless it is asked for by name, and asking for
+# any field drops every field which isn't listed. So this lists everything the
+# query returns by default, plus the alias.
+_R1_CLIENT_FIELDS = [
+    "macAddress",
+    "hostname",
+    "alias",
+    "ipAddress",
+    "ipv6Address",
+    "ipv6Ip",
+    "apInformation",
+    "networkInformation",
+    "venueInformation",
+    "radioStatus",
+    "signalStatus",
+    "trafficStatus",
+    "band",
+    "connectedTime",
+    "lastUpdatedTime",
+    "authenticationStatus",
+    "username",
+    "identityId",
+    "identityName",
+    "identityGroupId",
+    "identityGroupName",
+    "deviceType",
+    "modelName",
+    "osType",
+    "mldMacAddress",
+    "cpeMacAddress",
+    "wifiCallingEnabled",
+    "wifiCallingStatus",
+]
+
 
 def _r1_duration_unit(unit: str) -> str:
     """Map a shared duration unit onto the Ruckus One expiration unit enum."""
@@ -252,6 +286,9 @@ class RuckusOneAjaxApi(RuckusAjaxApi):
     ) -> list[Client]:
         """Return a list of active clients
 
+        ``alias`` is the name given to the client in Ruckus One, if any.
+        ``hostname`` stays the name reported by the client itself.
+
         Ruckus One does not support the Unleashed/ZoneDirector stats levels;
         ``stats_level`` / ``interval_stats`` are accepted for interface
         compatibility with :class:`RuckusAjaxApi` and ignored.
@@ -259,7 +296,11 @@ class RuckusOneAjaxApi(RuckusAjaxApi):
         # Without a fixed sort order, clients are repeated or missed across pages
         clients = await self.__session.query(
             "venues/aps/clients/query",
-            {"sortField": "macAddress", "sortOrder": "ASC"},
+            {
+                "fields": _R1_CLIENT_FIELDS,
+                "sortField": "macAddress",
+                "sortOrder": "ASC",
+            },
             timeout=timeout,
         )
         return cast(list[Client], [
