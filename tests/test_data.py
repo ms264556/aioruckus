@@ -184,14 +184,14 @@ async def test_r1_clients(create_r1_session):
         assert clients[0]["mac"] == "F0:1D:AB:AD:D0:0D"
         assert clients[0]["ip"] == "192.168.0.23"
         assert clients[0]["ap"] == "8C:7A:15:3E:21:D0"
-        assert clients[0]["hostname"] == "MySmartPhone"
-        # the alias is separate, and doesn't replace the reported hostname
-        assert clients[0]["alias"] == "Kitchen-Phone"
-        assert not clients[1].get("alias")
+        # as on Unleashed, the alias replaces the hostname reported by the client
+        assert clients[0]["hostname"] == "Kitchen-Phone"
+        assert clients[0]["oldname"] == "MySmartPhone"
         assert clients[0]["ssid"] == "MyWiFi"
         assert clients[0]["vlan"] == "1"
-        # a client without a hostname is named by its MAC
+        # a client without an alias or a hostname is named by its MAC
         assert clients[1]["hostname"] == clients[1]["mac"]
+        assert clients[1]["oldname"] == clients[1]["mac"]
 
 @pytest.mark.asyncio
 async def test_r1_clients_query(create_r1_session, aiohttp_context):

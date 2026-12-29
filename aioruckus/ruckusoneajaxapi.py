@@ -286,8 +286,8 @@ class RuckusOneAjaxApi(RuckusAjaxApi):
     ) -> list[Client]:
         """Return a list of active clients
 
-        ``alias`` is the name given to the client in Ruckus One, if any.
-        ``hostname`` stays the name reported by the client itself.
+        As on Unleashed, ``hostname`` is the alias given to the client, if any,
+        and ``oldname`` is always the name reported by the client itself.
 
         Ruckus One does not support the Unleashed/ZoneDirector stats levels;
         ``stats_level`` / ``interval_stats`` are accepted for interface
@@ -310,7 +310,10 @@ class RuckusOneAjaxApi(RuckusAjaxApi):
                 "mac": client["macAddress"],
                 "ip": client.get("ipAddress"),
                 "ap": (client.get("apInformation") or {}).get("macAddress"),
-                "hostname": client.get("hostname") or client["macAddress"],
+                "hostname": (
+                    client.get("alias") or client.get("hostname") or client["macAddress"]
+                ),
+                "oldname": client.get("hostname") or client["macAddress"],
             }
             for client in clients
         ])

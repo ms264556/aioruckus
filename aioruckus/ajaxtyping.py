@@ -857,7 +857,6 @@ ApGroup = TypedDict('ApGroup', {
 Client = TypedDict('Client', {
     'mac': Required[str],
     'ap': Required[str],
-    'alias': str,  # Ruckus One only
     'ap-name': str,
     'apMac': str,
     'auth-method': str,
